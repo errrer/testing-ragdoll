@@ -1,1 +1,337 @@
-
+<!DOCTYPE html>
+<!--
+PROJECT RULES (kept here so every future session starts from them)
+ Look & feel     3D models must be detailed and professional, animations everywhere, plenty of juice. Never ship placeholder-looking models.
+ Files           the whole project stays under 20 files (index.html, style.css, favicon.svg, README.md and the scripts in js/). Add to existing files before adding new ones.
+ Delivery        the finished game is delivered as a .zip. The README does not need updating.
+ Weapons         every weapon added must also exist in Zombies (wall buy on a suitable map + Mystery Box), unless it is a map's own unique weapon (London's The Brew). Zombies-only weapons never appear in Multiplayer.
+                 There is ONE model per weapon, used in first person, in the loadout, on bots/other players and on the chalk wall buys. Bots can use every Multiplayer weapon.
+                 Reload sounds are real mechanical sounds (noise + material resonances, scrapes, thuds), unique per gun, never pitched tones or sweeps. RayGun: one shared projectile and one shared red ooze explosion (rgImpact) for the player, bots and remote players.
+ Performance     must be heavily optimised: uncapped by default, with an optional FPS limit. Never add per-frame DOM rebuilds.
+ Zombies         wall buys are chalk outlines; at most two zombies throw guts at a time; each gun has its own reload sounds; ONE Mystery Box per map at a random spot that moves after use;
+                 the spawn room always has Revive Soda (self-revive, and it revives teammates twice as fast); Hollow Estate has Nitrogen Fists, London has the power switch and the tea easter egg, never Nitrogen Fists.
+ Multiplayer maps keep their OWN layouts and character: never replace a map with a shared template. They follow the Call of Duty design rules through per-map tuning (mapTune / MAPTUNE in zombies.js):
+                 loose clutter thinned, paired cover at every objective, a spawn shield in front of each base, and a measured check that no base sees most of the map.
+ Controllers     every menu is fully reachable and every button pressable; on-screen prompts follow the controller (Xbox, PlayStation, Nintendo, Ouya) through PG in controls.js. Dual wield: LT left gun, RT right gun.
+ Camos           no sparkle squares or glowing blocks on any camo, including Pack-a-Punch.
+ Anti-cheat      streaks.js loads last and snapshots the weapon table and the functions listed in names_. New weapons must be added to W before streaks.js runs; never wrap those functions afterwards.
+-->
+<html lang="en"><head><meta charset="utf-8"><title>Spartan Drill</title>
+<!-- Update the CSP hash if this page’s inline loader changes. -->
+<meta http-equiv="Content-Security-Policy" content="script-src 'self' blob: 'wasm-unsafe-eval' 'sha256-dTDnlwAWqipgvMBSpkURrnJ6VpDAYpPDaf7nUlFIV9s=' https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js; connect-src 'self' blob: https://0.peerjs.com wss://0.peerjs.com https://cdn.jsdelivr.net; script-src-attr 'none'; worker-src blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700;800&family=Rajdhani:wght@500;600&family=Teko:wght@500;700&display=swap" rel="stylesheet">
+<link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="stylesheet" href="style.css"></head><body>
+<div id="menu" style="display:none">
+ <div class="lobby-stage" aria-hidden="true"><canvas id="lobby-canvas" data-studio="party" data-studio-id="all"></canvas></div>
+ <header class="menu-header">
+  <div id="brand" class="wordmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 2 33 9v10c0 7-7 12-15 15C10 31 3 26 3 19V9z"/><path d="m10 20 8-10 8 10m-13 5 5-6 5 6"/></svg><h1>Spartan <b>Drill</b></h1></div>
+  <nav id="nav" aria-label="Main menu">
+   <button data-p="lobby" class="mp" data-primary>Play</button>
+   <button data-p="load" class="mp" data-primary>Loadout</button>
+   <button data-p="identity" class="mp" data-primary>Locker</button>
+   <button data-p="pass" class="mp" data-primary>Battle Pass</button>
+   <button data-p="chal" class="mp" data-primary>Challenges</button>
+   <button data-p="record" class="mp" data-secondary>Combat record</button>
+   <button data-p="zplay" class="zm" data-primary>Play</button>
+   <button data-p="identity" class="zm" data-primary>Locker</button>
+   <button data-p="cust" class="zm" data-primary>Weapon Camos</button>
+   <button data-p="chew" class="zm" data-primary>Chewables</button>
+   <button data-p="record" class="zm" data-secondary>Combat record</button>
+   <button data-p="play" class="mp" data-secondary>Match setup</button>
+   <button data-p="priv" class="mp" data-secondary>Private match</button>
+   <button data-p="priv" class="zm" data-secondary>Co-op lobby</button>
+  </nav>
+  <div class="menu-utility">
+   <button class="mods-open btn alt" type="button">Mods</button>
+   <button class="party-open btn alt" type="button">Party</button>
+   <button id="back" class="utility-icon" type="button" aria-label="Switch game mode" title="Switch game mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M3 9h13a4 4 0 0 1 0 8h-3"/></svg></button>
+   <button id="settings-open" class="utility-icon" type="button" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"/></svg></button>
+   <button id="profile-open" class="profile-open" aria-label="Player profile" aria-controls="prof" aria-expanded="false"><span id="profile-initial" aria-hidden="true"></span><b id="profile-name">Player</b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+  </div>
+  <div id="prof" hidden><label for="nm">Player name</label><input id="nm" type="text" maxlength="12" placeholder="Your name"><p id="rank"></p><div id="xpb"><div id="xpf"></div></div><button id="prest" class="btn sm" style="display:none"></button></div>
+ </header>
+ <main>
+  <p class="mod-active-status" hidden></p>
+  <section id="p-lobby" class="pn" aria-label="Multiplayer lobby"></section>
+  <section id="p-play" class="pn" aria-label="Match setup">
+   <header class="panel-head setup-head">
+    <div><button class="text-button back-link" data-panel="lobby">Back to Play</button><h2>Match setup</h2></div>
+    <div class="setup-actions"><button id="training-start" class="btn alt">Basic training</button><button id="practice-start" class="btn alt">Practice range</button><button id="go" class="big action-arrow" data-initial-focus>Find match</button></div>
+   </header>
+   <p id="practice-note" role="status"></p>
+   <div class="setup-shell">
+    <section class="setup-playlists" aria-labelledby="setup-playlist-title">
+     <div class="section-line"><h3 id="setup-playlist-title">Playlist</h3></div>
+     <p id="setup-rule" class="setup-rule"></p>
+     <div id="md" class="playlist-list"></div>
+    </section>
+    <section class="setup-maps" aria-labelledby="setup-map-title">
+     <div class="section-line"><h3 id="setup-map-title">Map</h3></div>
+     <div id="setup-map" class="setup-map" data-map-art="Blockfort">
+      <div class="map-feature-image" aria-hidden="true"></div>
+      <div class="map-feature-info"><h3 id="setup-map-name"></h3><p id="setup-map-note"></p></div>
+     </div>
+     <div class="setup-map-grid" id="mp"></div>
+    </section>
+   </div>
+  </section>
+  <section id="p-queue" class="pn" aria-label="Matchmaking">
+   <div class="queue-layout">
+    <div class="queue-search">
+     <div class="queue-signal" aria-hidden="true"><i></i><i></i><i></i><span></span></div>
+     <div class="queue-status" role="status">
+      <div class="mode-label"><i></i> Matchmaking</div>
+      <h2 id="queue-title">Searching for a match</h2>
+      <p id="queue-detail"></p>
+     </div>
+     <ol id="queue-steps" class="queue-steps" aria-label="Matchmaking progress"><li>Search</li><li>Assemble</li><li>Ready</li></ol>
+     <div class="queue-actions"><button class="big action-arrow" id="queue-accept" hidden>Deploy</button><button class="big alt" id="queue-cancel" data-initial-focus>Cancel</button></div>
+    </div>
+    <div class="queue-map" id="queue-map">
+     <div class="map-feature-image" aria-hidden="true"></div>
+     <div class="map-feature-info"><div id="queue-mode" class="eyebrow"></div><h3 id="queue-location"></h3></div>
+    </div>
+   </div>
+  </section>
+  <section id="p-priv" class="pn">
+   <header class="panel-head"><div><button class="text-button back-link" data-panel="deployment">Back to Play</button><h2>Private match</h2><p class="sub">Create a lobby or join with a friend’s code.</p></div></header>
+   <div class="party-setup"><div class="card2"><h3>Host a match</h3><div class="party-fields">
+    <label id="pmodeL">Game mode<select id="pmode"></select></label><label id="pmL">Map<select id="pm"></select></label><label id="pbL">Bots <b id="pbv">6</b><input id="pbots" type="range" min="0" max="12" step="1" value="6"></label></div>
+    <button id="host" class="big">Create lobby</button>
+    <div id="hostbox" style="display:none"><div class="party-code"><span>Match code</span><strong id="code"></strong><button class="btn alt sm" data-room-lock hidden type="button"></button></div><button id="startnet" class="big">Start match</button></div></div>
+    <div class="card2"><h3>Join a match</h3><label for="jc">Match code</label><input id="jc" type="text" maxlength="14" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button id="join" class="big alt">Join lobby</button></div></div>
+   <p class="sub">Players in your room can see your display name and equipped cosmetics. The host routes team chat.</p>
+   <div class="party-status"><p id="lb" role="status"></p><ul id="plist"></ul><button id="leave" class="big alt" style="display:none">Leave lobby</button></div>
+   <div class="split-entry"><div><h3>Local split screen</h3><small id="split-help">Connect two controllers and press a button on each.</small></div><button id="split-start" class="btn alt" disabled>Start split screen</button></div>
+  </section>
+  <section id="p-load" class="pn" aria-label="Loadout"><div id="ld"></div></section>
+  <section id="p-pass" class="pn" aria-label="Battle Pass"></section>
+  <section id="p-chal" class="pn" aria-label="Challenges"></section>
+  <section id="p-record" class="pn" aria-labelledby="record-title">
+   <header class="panel-head"><div><button class="text-button back-link" data-panel="deployment">Back to Play</button><h2 id="record-title">Combat record</h2></div></header>
+   <div id="record-tabs" class="segmented" aria-label="Record category">
+    <button type="button" data-record-filter="mp" aria-pressed="true">Multiplayer</button>
+    <button type="button" data-record-filter="zm" aria-pressed="false">Zombies</button>
+   </div>
+   <div id="combat-record"></div>
+  </section>
+  <section id="p-identity" class="pn" aria-labelledby="idr-title">
+   <header class="panel-head idr-header"><div><h2 id="idr-title">Locker</h2></div><div id="idr-equipped"></div></header>
+   <div class="locker-toolbar" aria-label="Locker categories">
+    <label class="locker-category">Collection<select id="locker-category">
+     <option value="operators">Operators</option><option value="weapon">Weapon finishes</option><option value="emotes">Emotes</option><option value="charms">Weapon charms</option><option value="titles">Player titles</option><option value="tracers">Tracer finishes</option>
+     <option value="cards">Calling cards</option><option value="emblems">Emblems</option>
+    </select></label>
+    <button class="idr-button" data-idr-tab="creator">Emblem editor</button>
+   </div>
+   <div id="idr-content"></div><p id="idr-status" role="status"></p>
+  </section>
+  <section id="p-zplay" class="pn" aria-label="Zombies deployment">
+   <div id="z-feature" class="deployment z-deployment" data-map-art="Hollow Estate">
+    <div class="deploy-art" aria-hidden="true"></div>
+    <div class="deploy-scrim" aria-hidden="true"></div>
+    <div class="deploy-copy">
+     <div class="mode-label"><i></i> Zombies</div>
+     <h2 id="z-location">Hollow Estate</h2>
+     <p id="z-description"></p>
+     <label id="mod-zops" hidden>Game mode <select id="mod-zplaylist"></select></label>
+     <div class="deploy-actions"><button id="zdeploy" class="big" data-initial-focus>Deploy solo</button><button class="big alt" data-panel="priv">Co-op lobby</button><button class="big alt" data-panel="record">Combat record</button></div>
+     <p id="zbest" class="deploy-record"></p>
+    </div>
+   </div>
+   <div class="section-line"><h3>Choose a map</h3><button class="text-button" data-panel="zguide">Field guide <span aria-hidden="true">↗</span></button></div>
+   <div id="zmaps" aria-label="Zombies maps"></div>
+  </section>
+  <section id="p-zguide" class="pn">
+   <header class="panel-head"><div><button class="text-button back-link" data-panel="zplay">Back to Zombies</button><h2>Field guide</h2></div></header>
+   <div class="field-guide">
+    <section><h3>Start the run</h3><p>Start with 500 points, a 1911, bare fists, two frags, and two flashbangs. Hits and kills earn points. Rounds get tougher, and brutes arrive every fifth round.</p></section>
+    <section><h3>Gear and ammunition</h3><p>Buy weapons at chalk outlines or pay 950 points to roll the Mystery Box. Wall weapons refill for half price. Ammo crates refill the gun you’re holding and cost more for upgraded weapons.</p></section>
+    <section><h3>Perks and upgrades</h3><p>Perk machines and wall weapons vary by map. Use Pack-a-Punch to upgrade your weapon for 5,000, then 10,000, then 20,000 points. Draw your melee weapon first to upgrade it.</p></section>
+    <section><h3>Map interactions</h3><p>Hold the interact button to revive teammates, or rebuild the window boards in The 1 Room Challenge. Turn on the power in Westminster. Unlock the Nitrogen Fists at Hollow Estate for a dash attack.</p></section>
+    <section><h3>Power-ups</h3><p>Collect Max Ammo, Insta-Kill, Double Points, Nuke, Fire Sale, and Full Restore before they vanish. Moving keeps you clear of zombies that throw projectiles when they cannot reach you.</p></section>
+   </div>
+  </section>
+  <section id="p-cust" class="pn"></section>
+  <section id="p-chew" class="pn"></section>
+  <section id="p-ks" class="pn"></section>
+ <section id="p-set" class="pn"><h2>Settings</h2>
+   <label>Aim assist<select id="aa"><option value="0">Off</option><option value="0.6">Light</option><option value="1">Strong</option><option value="1.5" selected>Very strong</option></select></label>
+   <label>Look sensitivity<input id="sn" type="range" min="0.3" max="2.5" step="0.1" value="1.4"></label>
+   <label class="aim-option">Aim-down-sights sensitivity<input data-aim-option="ads" id="ads-sensitivity" type="range" min="25" max="150" step="5" value="55"><output data-aim-value="ads">55%</output></label>
+   <label>Crosshair shape<select data-aim-option="shape" id="reticle-shape"><option value="weapon">Weapon default</option><option value="dot">Dot</option><option value="cross">Cross</option><option value="off">Hidden</option></select></label>
+   <label>Crosshair color<input data-aim-option="color" type="color" value="#f8f8ed"></label>
+   <label class="aim-option">Crosshair size<input data-aim-option="size" type="range" min="50" max="200" step="10" value="100"><output data-aim-value="size">100%</output></label>
+   <label>Field of view<input id="fv" type="range" min="60" max="110" step="1" value="80"></label>
+   <label>Brightness<input id="br" type="range" min="0.6" max="1.6" step="0.05" value="1"></label>
+   <label id="vrL" style="display:none">VR headset mode<select id="vrm"><option value="0">Off</option><option value="1">On (enter VR when a match starts)</option></select></label>
+   <label>Controller prompts<select id="pgs"><option value="auto">Auto-detect</option><option value="kb">Keyboard &amp; mouse (hide controller prompts)</option><option value="xbox">Xbox</option><option value="ps">PlayStation</option><option value="ns">Nintendo</option><option value="ouya">Ouya</option></select></label>
+   <label>Graphics<select id="gq"><option value="high">Ultra (HDR lighting, bloom, sun shafts)</option><option value="med">Medium (PBR materials + shadows)</option><option value="low">Low (fastest, original look)</option></select></label>
+   <h2>Keyboard and mouse</h2><div class="how"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span><span><kbd>Space</kbd> jump / stand / mantle</span><span><kbd>Shift</kbd> sprint (double press: tactical sprint)</span><span><kbd>C</kbd> crouch / slide</span><span><kbd>Ctrl</kbd> prone / dive</span><span><kbd>Alt</kbd> walk</span><span><kbd>H</kbd> auto run</span><span><kbd>LMB</kbd> fire</span><span><kbd>RMB</kbd> aim down sights (with the Nitrogen Fists drawn: dash)</span><span><kbd>R</kbd> reload</span><span><kbd>V</kbd> / <kbd>Mouse 4</kbd> katana</span><span><kbd>E</kbd> lethal (frag)</span><span><kbd>Q</kbd> tactical (flashbang)</span><span><kbd>F</kbd> interact / buy / revive</span><span><kbd>T</kbd> / <kbd>Mouse 5</kbd> weapon mount (while aiming)</span><span><kbd>B</kbd> fire mode</span><span><kbd>Y</kbd> inspect weapon</span><span><kbd>X</kbd> field upgrade</span><span><kbd>1</kbd> / wheel down next weapon</span><span><kbd>2</kbd> / wheel up previous weapon</span><span><kbd>3</kbd><kbd>4</kbd><kbd>5</kbd><kbd>6</kbd> killstreak slots</span><span><kbd>Tab</kbd> scoreboard</span><span><kbd>M</kbd> / <kbd>Caps</kbd> map</span><span><kbd>MMB</kbd> ping</span><span><kbd>N</kbd> night vision</span><span><kbd>Esc</kbd> / <kbd>F1</kbd> / <kbd>F3</kbd> / <kbd>F6</kbd> menu</span></div>
+   <h2>Controller</h2><div class="how"><span>LS move</span><span>RS look</span><span>LS click: hold to sprint (click twice: tactical sprint, or steady aim while aiming)</span><span>RS click katana (LT + RS click: weapon mount)</span><span>LT aim (with the Nitrogen Fists drawn: dash)</span><span>RT fire</span><span>LB tactical</span><span>RB lethal</span><span>LB + RB field upgrade</span><span>A jump / stand / mantle</span><span>B crouch / slide, hold: prone / dive</span><span>X reload, hold: interact</span><span>Y swap weapon</span><span>D-pad up ping</span><span>D-pad down inventory, hold: night vision</span><span>D-pad left fire mode</span><span>D-pad right killstreak</span><span>View: map, hold: scoreboard</span><span>Menu: pause</span><span>Menus: D-pad / stick + A, B back, on-screen keyboard for names and codes</span></div>
+   <h2>VR (Quest and other WebXR headsets)</h2><div class="how"><span>Right controller aims and holds the weapon</span><span>Right trigger fire</span><span>Left trigger lethal</span><span>Left grip tactical</span><span>Both grips field upgrade</span><span>Right grip reload, hold: interact</span><span>A jump</span><span>B swap</span><span>X crouch / slide, hold: prone / dive</span><span>Y pause menu</span><span>Left stick move</span><span>Left stick click: hold to sprint (click twice: tactical)</span><span>Right stick click katana</span><span>Right stick left/right snap turn, up ping, down fire mode</span></div><p class="sub">In VR the menus appear on a panel in front of you: point with the right controller, pull the trigger to press (grip changes a drop-down backwards, right stick scrolls). Health, ammo and score are on your left wrist.</p>
+   <p class="sub">Touch screens: drag on the left to look, tap or hold on the right to shoot, use the stick for movement (push it to the edge to sprint) and the buttons for jump, reload, grenade, melee, swap and killstreak.</p><p class="sub">No aim button: shots go where your crosshair points, and aim assist helps when an enemy is near it.</p></section>
+ </main>
+ <div id="dev"><div class="card"><h2>Developer menu</h2><button class="big" data-d="all">Unlock everything</button><button class="big" data-d="lvl">Max level 55</button><button class="big" data-d="master">Prestige Master 1250</button><button class="big alt" data-d="gums">Stock chewables</button><button class="big alt" data-d="boost" aria-pressed="false">Boost next solo Zombies run</button><button class="big alt" data-d="reset-ks">Reset killstreak slots</button><button class="big alt" data-d="reset">Reset all progress</button><button class="big alt" data-d="close">Close</button></div></div>
+</div>
+<div id="home">
+ <header class="home-header"><div class="wordmark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M18 2 33 9v10c0 7-7 12-15 15C10 31 3 26 3 19V9z"/><path d="m10 20 8-10 8 10m-13 5 5-6 5 6"/></svg><h1>Spartan <b>Drill</b></h1></div></header>
+ <div class="home-content">
+  <button class="party-open btn alt" type="button">Party</button>
+  <button id="mods-open" class="mods-open btn alt" type="button">Mods</button>
+  <h2>Choose a mode</h2><p class="mod-active-status" hidden></p>
+  <div id="hbtns">
+   <button id="hmp" class="hb" data-map-art="Dry Dock" type="button"><span class="home-art" aria-hidden="true"></span><span class="home-mode"><b>Multiplayer</b><span>Matchmaking and private lobbies</span><i id="hms"></i></span><span class="home-arrow" aria-hidden="true">↗</span></button>
+   <button id="hz" class="hb" data-map-art="Hollow Estate" type="button"><span class="home-art" aria-hidden="true"></span><span class="home-mode"><b>Zombies</b><span>Round-based solo or co-op survival</span><i id="hzs"></i></span><span class="home-arrow" aria-hidden="true">↗</span></button>
+   <button id="hsw" class="hb" type="button"><span class="home-art" aria-hidden="true"></span><span class="home-mode"><b>Stormwatch</b><span>Harvest, build and defend the ATLAS</span><i>Solo and co-op · Battle Pass XP</i></span><span class="home-arrow" aria-hidden="true">↗</span></button>
+  </div>
+ </div>
+</div>
+<dialog id="mods-panel" aria-labelledby="mods-title">
+ <header><div><h2 id="mods-title">Mods</h2><p>Enable a pack to add its content to the game. Progression is frozen while a pack is enabled.</p></div><button id="mods-close" class="btn alt" type="button">Close</button></header>
+ <div id="mods-drop">
+  <strong>Drop a .sdmod file here</strong>
+  <button id="mods-browse" class="btn" type="button">Choose file</button>
+  <input id="mods-file" type="file" accept=".sdmod,application/json" hidden>
+ </div>
+ <p id="mods-status" role="status"></p>
+ <footer><button id="mods-example" class="btn alt" type="button">Load example mod</button><button id="mods-template" class="btn alt" type="button">Download template</button><button id="mods-schema" class="btn alt" type="button">Download schema</button><button id="mods-prompt" class="btn alt" type="button">Copy AI prompt</button></footer>
+ <textarea id="mods-prompt-text" aria-label="AI mod prompt" readonly hidden></textarea>
+ <div id="mods-library"></div>
+</dialog>
+<dialog id="game-party" aria-labelledby="party-title">
+ <header><h2 id="party-title">Party</h2><button id="party-close" type="button" aria-label="Close party">×</button></header>
+ <p id="party-status" role="status">Create a party or join with a friend’s code.</p>
+ <div id="party-connected" hidden>
+  <div class="party-code"><span>Party code</span><strong id="party-code"></strong><button id="party-copy" type="button">Copy</button></div>
+  <ul id="party-members"></ul><div class="party-actions"><button data-room-lock hidden type="button"></button><button id="party-leave" type="button">Leave party</button></div>
+ </div>
+ <form id="party-join-form">
+  <button id="party-create" type="button">Create party</button>
+  <label for="party-join-code">Friend’s party code</label>
+  <div class="party-join-row"><input id="party-join-code" maxlength="6" placeholder="XXXXXX" required autocomplete="off" autocapitalize="characters"><button>Join</button></div>
+ </form>
+</dialog>
+<div id="pause"><div class="card"><h2 id="pt">Paused</h2><p id="match-intel" class="sub"></p><button id="resume" class="big">Resume</button>
+ <label>Aim assist<select id="aa2"><option value="0">Off</option><option value="0.6">Light</option><option value="1">Strong</option><option value="1.5">Very strong</option></select></label>
+ <label>Look sensitivity<input id="sn2" type="range" min="0.3" max="2.5" step="0.1"></label>
+ <label class="aim-option">Aim-down-sights sensitivity<input data-aim-option="ads" type="range" min="25" max="150" step="5" value="55"><output data-aim-value="ads">55%</output></label>
+ <label>Field of view<input id="fv2" type="range" min="60" max="110" step="1"></label>
+ <label>Brightness<input id="br2" type="range" min="0.6" max="1.6" step="0.05"></label>
+ <label>Master volume<input id="vl" type="range" min="0" max="1" step="0.05" value="1"></label>
+ <label>Screen shake<input id="sk" type="range" min="0" max="1" step="0.1" value="1"></label>
+ <button id="practice-reset" class="big alt" hidden>Reset targets and ammo</button>
+ <details id="next-loadout" class="pause-options" hidden>
+  <summary>Choose next-life loadout</summary><div id="next-loadout-list"></div><p id="next-loadout-status" role="status"></p>
+ </details>
+ <button class="big alt" data-room-lock hidden type="button"></button>
+ <ul id="match-moderation" class="peer-list" aria-label="Connected players" hidden></ul>
+ <button id="exit" class="big alt">Exit match</button></div></div>
+<div id="end"><div class="card"><div id="et"></div><br><button class="big" id="again">Play again</button><button class="big alt" id="tomenu">Main menu</button></div></div>
+<div id="fin"><div id="fbl"></div>
+ <div id="fvt"><b></b><span></span></div>
+ <section id="fbd"></section>
+ <div id="fpod"><p id="fcd"></p><div id="fnm"></div><div id="fem"><button data-e="0"><kbd>1</kbd>Wave</button><button data-e="1"><kbd>2</kbd>Cheer</button><button data-e="2"><kbd>3</kbd>Dance</button><button data-e="3"><kbd>4</kbd>Flex</button></div></div>
+ <div id="ffd"></div></div>
+<div id="rcv"></div><div id="zgore"></div><div id="osk"></div><div id="scope"></div><div id="flash"></div><div id="nvo"></div><div id="sbd"></div><div id="mapv"><canvas id="mapc" width="640" height="640"></canvas><p>M to close</p></div>
+<div id="hud"><div id="mod-clock" hidden></div><div id="dm"></div><div id="di"></div><canvas id="rd" width="150" height="150"></canvas><div id="kf"></div><div id="ks"></div><div id="pops"></div><div id="kst"></div><div id="ob"></div><div id="ms"></div><div id="cx"></div><div id="hm"></div>
+<section id="training-coach" aria-label="Basic training" role="status" hidden><small></small><strong></strong><span></span></section>
+<div id="sound-captions" class="sound-captions" aria-live="polite" aria-label="Sound captions" hidden></div>
+<div id="zmain" hidden><header><strong></strong><small></small></header><div class="zmain-track" role="progressbar" aria-label="Boss health" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
+<div id="zcinema" hidden><div><small></small><strong></strong><span></span></div></div>
+<div id="zh"><div class="zhud-field"><span>Round</span><div id="zr"></div></div><div class="zhud-field"><span>Points</span><div id="zpt"></div></div><div id="zpk"></div><div id="zt"></div></div><div id="zp"></div>
+<div id="bars"><span id="hn">Shield</span><div class="bar"><div id="sh"></div></div><div class="bar"><div id="hp"></div></div></div>
+<div id="hint">WASD move · Shift sprint · Mouse look · LMB fire · RMB aim · V katana · R reload · E frag · Q flash · F use · C crouch · Ctrl prone · 3 kills = UAV (3)</div><div id="am"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script>
+/* The split-screen shell hosts two isolated seats with one local match. */
+(function(){
+ const url=new URL(location.href),params=url.searchParams,room=params.get('split');
+ const modSession=window.SD_MOD_SESSION=params.get('sdMod')==='1';
+ if(modSession)document.body.classList.add('mod-session');
+ if(!modSession&&room&&/^[a-z0-9]{6,20}$/.test(room)){
+  document.body.className='split-shell';
+  const layout=document.createElement('div');layout.id='split-layout';
+  const toolbar=document.createElement('header');toolbar.id='split-toolbar';
+  toolbar.innerHTML='<b>SPARTAN DRILL · LOCAL SPLIT SCREEN</b><button>Exit split screen</button>';
+  const leave=()=>{
+   const stormwatch=params.get('app')==='sw';
+   for(const key of ['split','map','mode','bots','app','g1','g2'])url.searchParams.delete(key);
+   if(stormwatch)url.searchParams.set('openStormwatch','1');
+   location.assign(url);
+  };
+  toolbar.querySelector('button').onclick=leave;
+  addEventListener('message',event=>{
+   if(event.origin!==location.origin||![...layout.children].some(frame=>frame.contentWindow===event.source))return;
+   if(event.data==='stormwatch-exit-split')leave();
+   if(event.data==='spartan-restart-split'){
+    url.searchParams.set('split',crypto.getRandomValues(new Uint32Array(2)).reduce((id,n)=>id+n.toString(16).padStart(8,'0'),''));
+    location.replace(url);
+   }
+  });
+  document.body.replaceChildren(toolbar,layout);
+  for(const seat of [1,2]){
+   const child=new URL(url);
+   child.searchParams.delete('split');child.searchParams.set('splitRoom',room);child.searchParams.set('sdSeat',seat);
+   const frame=document.createElement('iframe');
+   frame.title='Player '+seat;frame.allow='gamepad';frame.src=child;layout.appendChild(frame);
+  }
+  return;
+ }
+ const seat=Number(params.get('sdSeat')),localRoom=params.get('splitRoom');
+ window.SD_SPLIT=!modSession&&(seat===1||seat===2)&&localRoom&&/^[a-z0-9]{6,20}$/.test(localRoom)?{
+  seat,room:localRoom,pad:Number(params.get('g'+seat)),map:params.get('map'),mode:params.get('mode'),app:params.get('app'),bots:params.get('bots')
+ }:null;
+ if(window.SD_SPLIT)document.body.classList.add('split-seat');
+ let storage;
+ try{storage=window.localStorage}catch(e){}
+ if(modSession){
+  const temporary=new Map(),official=storage;
+  window.SD_MOD_LIBRARY={read:()=>official?.getItem('sd-mod-library-v1'),write:value=>official.setItem('sd-mod-library-v1',value)};
+  const settings=/^(?:sdrill-(?:vol|vib|fps(?:col|-limit)?|bright|mblur|gfx)|sdrill-name|sd-(?:aim-options|opt|keys|pad|audio-options|load|slots|slot|prof|season-1|ch|identity|combat-record))$/;
+  try{
+   for(let i=0;i<(storage?.length||0);i++){
+    const key=storage.key(i);
+    if(settings.test(key))temporary.set(key,storage.getItem(key));
+   }
+  }catch(e){}
+  storage={
+   getItem:key=>temporary.get(String(key))??null,
+   setItem:(key,value)=>temporary.set(String(key),String(value)),
+   removeItem:key=>temporary.delete(String(key))
+  };
+  Object.defineProperty(window,'localStorage',{configurable:true,value:storage});
+ }
+ if(window.SD_SPLIT?.seat===2){
+  const original=storage;
+  storage={
+   getItem:key=>original?.getItem('sd-p2:'+key)??null,
+   setItem:(key,value)=>{if(!original)throw Error('Storage unavailable');original.setItem('sd-p2:'+key,value)},
+   removeItem:key=>original?.removeItem('sd-p2:'+key)
+  };
+  try{Object.defineProperty(window,'localStorage',{configurable:true,value:storage})}catch(e){}
+ }
+ window.__SD_STORAGE=storage;
+ /* Hash the complete game script. The build check compares peers running the same code. */
+ const F=['player-audio','world','systems','net-safety','interface','stormwatch-services','stormwatch','menus','zombies','mods','streaks'];
+ const ready=()=>dispatchEvent(new Event('sd-ready'));
+ const classic=()=>{let i=0;const next=()=>{if(i>=F.length){ready();return}const s=document.createElement('script');s.src='js/'+F[i++]+'.js';s.async=false;s.onload=next;s.onerror=next;document.body.appendChild(s)};next()};
+ const local=location.hostname==='localhost'||location.hostname==='127.0.0.1';
+ if(location.protocol==='file:'||!window.fetch||!window.crypto||!crypto.subtle||(local&&/[?&]raw=1\b/.test(location.search))){window.__SD_MODE='raw';classic();return}
+ Promise.all(F.map(f=>fetch('js/'+f+'.js',{cache:'no-cache',mode:'same-origin',redirect:'error'}).then(r=>{if(!r.ok)throw 0;return r.text()}))).then(async t=>{
+  const src=t.join('\n;\n'),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(src)))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  const code='(function(__BUILD,__MODE,localStorage){\n'+src+'\n})("'+hash+'","closure",window.__SD_STORAGE);\n//# sourceURL=js/game.js';
+  const u=URL.createObjectURL(new Blob([code],{type:'text/javascript'})),s=document.createElement('script');
+  s.src=u;s.onload=()=>{URL.revokeObjectURL(u);ready()};document.body.appendChild(s);
+ }).catch(()=>{
+  const error=document.createElement('p');
+  error.setAttribute('role','alert');
+  error.textContent='The game could not load its scripts. Reload to try again.';
+  document.body.replaceChildren(error);
+ });
+})();
+</script>
+</body></html>
